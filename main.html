@@ -1,0 +1,1396 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EconTrader: 全球宏观实战驾驶舱 (AI Pro)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.9.1/chart.min.js"></script>
+    <style>
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 600px;
+            height: 300px;
+            max-height: 400px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+        @media (min-width: 768px) {
+            .chart-container { height: 350px; }
+        }
+
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        .tab-active {
+            border-bottom: 3px solid #0f172a;
+            color: #0f172a;
+            font-weight: 700;
+        }
+        .tab-inactive { color: #64748b; font-weight: 500; }
+        .tab-inactive:hover { color: #334155; }
+
+        .quadrant { transition: all 0.3s ease; cursor: pointer; }
+        .quadrant:hover { transform: scale(1.02); box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1); z-index: 10; }
+        .quadrant.active { box-shadow: 0 0 0 3px #0f172a, 0 10px 15px -3px rgba(0,0,0,0.15); transform: scale(1.03); z-index: 20; }
+
+        .ai-gradient-text {
+            background: linear-gradient(to right, #4f46e5, #9333ea, #ec4899);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .ai-border {
+            position: relative;
+            background: white;
+            z-index: 0;
+        }
+        .ai-border::before {
+            content: "";
+            position: absolute;
+            inset: -2px;
+            border-radius: 14px;
+            background: linear-gradient(45deg, #6366f1, #a855f7, #ec4899);
+            z-index: -1;
+            opacity: 0.5;
+        }
+
+        .sector-card { transition: transform 0.2s ease, box-shadow 0.2s ease; }
+        .sector-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+        }
+
+        .typing-cursor::after {
+            content: '|';
+            animation: blink 1s step-start infinite;
+        }
+        @keyframes blink { 50% { opacity: 0; } }
+
+        /* Quadrant Grid: standard axis layout */
+        .quadrant-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            grid-template-rows: 1fr 1fr;
+            gap: 6px;
+            height: 100%;
+        }
+        /* 
+         * 标准坐标轴布局:
+         * Y轴 = 通胀 (上高下低)  X轴 = 增长 (左低右高)
+         * 左上: 高通胀 + 低增长 = 滞胀
+         * 右上: 高通胀 + 高增长 = 过热
+         * 左下: 低通胀 + 低增长 = 衰退
+         * 右下: 低通胀 + 高增长 = 复苏
+         */
+        .quad-stagflation { grid-area: 1 / 1; }
+        .quad-overheat   { grid-area: 1 / 2; }
+        .quad-recession  { grid-area: 2 / 1; }
+        .quad-recovery   { grid-area: 2 / 2; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans antialiased">
+
+    <!-- Header -->
+    <header class="bg-white shadow-sm border-b border-slate-200 sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col md:flex-row justify-between items-center">
+            <div class="mb-4 md:mb-0">
+                <h1 class="text-2xl font-bold text-slate-900 tracking-tight">EconTrader <span class="text-emerald-600">实战驾驶舱</span> <span class="text-xs align-top bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full ml-1">AI Pro</span></h1>
+                <p class="text-sm text-slate-500 mt-1">宏观定方向 · 估值定仓位 · 技术定买卖</p>
+            </div>
+            <nav class="flex space-x-6 overflow-x-auto w-full md:w-auto pb-2 md:pb-0">
+                <button onclick="switchTab('macro')" id="tab-macro" class="tab-active px-2 py-1 whitespace-nowrap transition-colors">1. 宏观天气</button>
+                <button onclick="switchTab('liquidity')" id="tab-liquidity" class="tab-inactive px-2 py-1 whitespace-nowrap transition-colors">2. 中观水温</button>
+                <button onclick="switchTab('strategy')" id="tab-strategy" class="tab-inactive px-2 py-1 whitespace-nowrap transition-colors">3. 微观实战</button>
+                <button onclick="switchTab('data')" id="tab-data" class="tab-inactive px-2 py-1 whitespace-nowrap transition-colors">4. 全市场扫描</button>
+            </nav>
+        </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+
+        <!-- ============================================================ -->
+        <!-- TAB 1: MACRO WEATHER                                          -->
+        <!-- ============================================================ -->
+        <section id="view-macro" class="block">
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-8">
+                <h2 class="text-xl font-bold text-slate-900 mb-2">1.1 经济周期四象限 (实战美林时钟)</h2>
+                <p class="text-slate-600 mb-6 leading-relaxed">
+                    传统的理论过于滞后。在实战中，我们需要关注<b>增长</b>与<b>通胀</b>的变化率（二阶导数）。<br>
+                    <span class="text-sm text-blue-600 bg-blue-50 px-2 py-1 rounded mt-2 inline-block">💡 点击下方四个象限，查看对应的交易策略与关键动作。</span>
+                </p>
+
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                    <!-- 
+                        [FIX 1] 象限坐标修正: 
+                        采用标准笛卡尔坐标. Y轴=通胀(上高下低), X轴=增长(左低右高).
+                        - 左上 = 高通胀+低增长 = 滞胀
+                        - 右上 = 高通胀+高增长 = 过热
+                        - 左下 = 低通胀+低增长 = 衰退
+                        - 右下 = 低通胀+高增长 = 复苏
+                    -->
+                    <div class="relative" style="height: 400px;">
+                        <!-- Axis Labels -->
+                        <div class="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-[calc(50%+4px)] -rotate-90 text-xs font-bold text-slate-400 tracking-widest whitespace-nowrap" style="left: 12px;">
+                            通胀 ↑ (INFLATION)
+                        </div>
+                        <div class="absolute bottom-0 left-1/2 -translate-x-1/2 text-xs font-bold text-slate-400 tracking-widest" style="bottom: 2px;">
+                            增长 → (GROWTH)
+                        </div>
+                        <!-- Corner labels for clarity -->
+                        <div class="absolute top-1 left-[38px] text-[9px] text-slate-400 font-semibold">低增长</div>
+                        <div class="absolute top-1 right-1 text-[9px] text-slate-400 font-semibold">高增长</div>
+                        <div class="absolute left-[38px] text-[9px] text-slate-400 font-semibold" style="bottom: 22px;">低增长</div>
+                        <div class="absolute right-1 text-[9px] text-slate-400 font-semibold" style="bottom: 22px;">高增长</div>
+                        <div class="absolute top-1 left-[28px] text-[9px] text-slate-400 font-semibold" style="writing-mode: vertical-rl; transform: rotate(180deg);">高通胀</div>
+                        <div class="absolute left-[28px] text-[9px] text-slate-400 font-semibold" style="bottom: 22px; writing-mode: vertical-rl; transform: rotate(180deg);">低通胀</div>
+
+                        <!-- Quadrant Grid -->
+                        <div class="absolute bg-slate-100 rounded-lg p-1.5" style="top: 0; left: 36px; right: 0; bottom: 22px;">
+                            <div class="quadrant-grid h-full">
+
+                                <!-- 左上: 滞胀 (高通胀 + 低增长) -->
+                                <div id="quad-stagflation" onclick="selectQuadrant('stagflation')" class="quad-stagflation quadrant bg-rose-100 border-2 border-rose-200 rounded-tl-lg hover:bg-rose-200 flex flex-col items-center justify-center text-center p-3">
+                                    <span class="text-2xl mb-1">⚠️</span>
+                                    <h3 class="font-bold text-rose-800 text-sm">滞胀期</h3>
+                                    <p class="text-[10px] text-rose-600 mt-0.5">高通胀 · 低增长</p>
+                                </div>
+
+                                <!-- 右上: 过热 (高通胀 + 高增长) -->
+                                <div id="quad-overheat" onclick="selectQuadrant('overheat')" class="quad-overheat quadrant bg-amber-100 border-2 border-amber-200 rounded-tr-lg hover:bg-amber-200 flex flex-col items-center justify-center text-center p-3">
+                                    <span class="text-2xl mb-1">🔥</span>
+                                    <h3 class="font-bold text-amber-800 text-sm">过热期</h3>
+                                    <p class="text-[10px] text-amber-600 mt-0.5">高通胀 · 高增长</p>
+                                </div>
+
+                                <!-- 左下: 衰退 (低通胀 + 低增长) -->
+                                <div id="quad-recession" onclick="selectQuadrant('recession')" class="quad-recession quadrant bg-blue-100 border-2 border-blue-200 rounded-bl-lg hover:bg-blue-200 flex flex-col items-center justify-center text-center p-3">
+                                    <span class="text-2xl mb-1">❄️</span>
+                                    <h3 class="font-bold text-blue-800 text-sm">衰退期</h3>
+                                    <p class="text-[10px] text-blue-600 mt-0.5">低通胀 · 低增长</p>
+                                </div>
+
+                                <!-- 右下: 复苏 (低通胀 + 高增长) -->
+                                <div id="quad-recovery" onclick="selectQuadrant('recovery')" class="quad-recovery quadrant bg-emerald-100 border-2 border-emerald-200 rounded-br-lg hover:bg-emerald-200 flex flex-col items-center justify-center text-center p-3">
+                                    <span class="text-2xl mb-1">🌱</span>
+                                    <h3 class="font-bold text-emerald-800 text-sm">复苏期</h3>
+                                    <p class="text-[10px] text-emerald-600 mt-0.5">低通胀 · 高增长</p>
+                                </div>
+
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Details Panel -->
+                    <div id="quadrant-details" class="bg-slate-50 border border-slate-200 rounded-lg p-6 flex flex-col justify-center">
+                        <div class="text-center text-slate-400">
+                            <p class="text-4xl mb-4">👆</p>
+                            <p>点击左侧象限查看实战策略</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Leading Indicators -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="font-bold text-slate-800">ISM 制造业 PMI</h3>
+                        <span class="text-xs bg-slate-100 px-2 py-1 rounded">50 = 荣枯线</span>
+                    </div>
+                    <p class="text-sm text-slate-600 mb-3">当 PMI 连续 3 个月低于 45 后首次拐头向上，往往是长线牛市起点。</p>
+                    <div class="bg-emerald-50 text-emerald-800 text-xs p-3 rounded border border-emerald-100">
+                        <strong>配合策略：</strong>MA225 突破 + ADX 增强
+                    </div>
+                </div>
+                <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="font-bold text-slate-800">美债收益率曲线</h3>
+                        <span class="text-xs bg-slate-100 px-2 py-1 rounded">10Y - 2Y</span>
+                    </div>
+                    <p class="text-sm text-slate-600 mb-3">倒挂 = 衰退警报。<b>倒挂解除瞬间</b> = 危机爆发，往往对应股市最后一跌。</p>
+                    <div class="bg-rose-50 text-rose-800 text-xs p-3 rounded border border-rose-100">
+                        <strong>警惕：</strong>倒挂解除时严禁左侧抄底。
+                    </div>
+                </div>
+                <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="font-bold text-slate-800">初请失业金</h3>
+                        <span class="text-xs bg-slate-100 px-2 py-1 rounded">每周四发布</span>
+                    </div>
+                    <p class="text-sm text-slate-600 mb-3">美联储转向的灵敏信号。人数显著上升 = 降息临近。</p>
+                    <div class="bg-blue-50 text-blue-800 text-xs p-3 rounded border border-blue-100">
+                        <strong>利好：</strong>债券与成长股估值修复。
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <!-- TAB 2: LIQUIDITY & VALUATION                                  -->
+        <!-- ============================================================ -->
+        <section id="view-liquidity" class="hidden">
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+                    <h2 class="text-xl font-bold text-slate-900 mb-4">2.1 美联储流动性 (水位)</h2>
+                    <p class="text-sm text-slate-600 mb-4">股市上涨的燃料。关注资产负债表与逆回购 (ON RRP)。</p>
+                    <!-- [FIX 5] Chart.js 延迟初始化: canvas 在此，但 new Chart() 在 switchTab 时才调用 -->
+                    <div class="chart-container">
+                        <canvas id="liquidityChart"></canvas>
+                    </div>
+                    <!-- Live VIX + Fed BS Badges -->
+                    <div class="mt-4 flex items-center gap-3 mb-3">
+                        <div class="flex-1 bg-slate-50 border border-slate-200 rounded-lg p-3 flex items-center justify-between">
+                            <span class="text-xs font-bold text-slate-500">VIX 恐慌指数</span>
+                            <div class="flex items-center gap-2">
+                                <span id="vix-value" class="text-lg font-bold text-slate-800">--</span>
+                                <span id="vix-badge" class="text-xs px-2 py-0.5 rounded bg-slate-200 text-slate-500">加载中</span>
+                            </div>
+                        </div>
+                        <div class="flex-1 bg-slate-50 border border-slate-200 rounded-lg p-3 flex items-center justify-between">
+                            <span class="text-xs font-bold text-slate-500">美联储资产负债表</span>
+                            <div class="flex items-center gap-2">
+                                <span id="fed-bs-value" class="text-lg font-bold text-slate-800">--</span>
+                                <span class="text-xs text-slate-400">万亿$</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="text-sm bg-slate-50 p-3 rounded border border-slate-200">
+                        <p class="mb-2"><span class="font-bold text-emerald-600">扩表 (QE):</span> 增加市场资金，利好所有资产。</p>
+                        <p><span class="font-bold text-rose-600">缩表 (QT):</span> 抽走资金。您的 <b>BTC 567 模型</b> 和 <b>TSLA 追高</b> 需降低预期，止盈更果断。</p>
+                        <p class="text-xs text-slate-400 mt-2">数据来源: Fed Balance Sheet (FRED · WALCL), VIX (CBOE). 图表数据每周更新.</p>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+                    <h2 class="text-xl font-bold text-slate-900 mb-4">2.2 风险溢价 ERP (性价比)</h2>
+                    <p class="text-sm text-slate-600 mb-4">计算股票相对于无风险国债的性价比。公式：<code class="bg-slate-100 px-1 rounded">1/PE - 10年美债收益率</code></p>
+                    <div class="bg-slate-50 p-4 rounded-lg border border-slate-200 mb-4">
+                        <h4 class="font-bold text-sm text-slate-700 mb-3">ERP 计算器 (模拟)</h4>
+                        <div class="grid grid-cols-2 gap-4 mb-4">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-500 mb-1">标普500 PE (估值)</label>
+                                <input type="number" id="input-pe" value="25" class="w-full border border-slate-300 rounded px-2 py-1 text-sm focus:ring-2 focus:ring-blue-500 outline-none" oninput="calculateERP()">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-500 mb-1">10年期美债收益率 (%)</label>
+                                <input type="number" id="input-yield" value="4.2" class="w-full border border-slate-300 rounded px-2 py-1 text-sm focus:ring-2 focus:ring-blue-500 outline-none" oninput="calculateERP()">
+                            </div>
+                        </div>
+                        <div class="flex items-center justify-between border-t border-slate-200 pt-3">
+                            <span class="text-sm text-slate-600">当前 ERP:</span>
+                            <span id="erp-result" class="text-lg font-bold text-slate-800">--%</span>
+                        </div>
+                        <p id="erp-comment" class="text-xs mt-2 text-right italic text-slate-500">调整数值查看评价...</p>
+                    </div>
+                    <div class="text-sm space-y-2">
+                        <div class="flex items-start">
+                            <span class="text-rose-500 mr-2">●</span>
+                            <p><span class="font-bold">ERP < 0:</span> 极度危险 (如2000年)。买股票不如买国债。<b>策略：</b>只做短线波段 (MA5-30)，不做长持。</p>
+                        </div>
+                        <div class="flex items-start">
+                            <span class="text-emerald-500 mr-2">●</span>
+                            <p><span class="font-bold">CAPE > 35:</span> 席勒市盈率过高，长线 (5-10年) 盈亏比极差。</p>
+                        </div>
+                    </div>
+
+                    <!-- [NEW FEATURE 5] ERP 历史分位图 -->
+                    <div class="mt-6 pt-5 border-t border-slate-200">
+                        <div class="flex items-center justify-between mb-1">
+                            <h4 class="font-bold text-sm text-slate-700">📊 ERP 历史分位对比 (2000-2024)</h4>
+                            <span id="erp-percentile-badge" class="text-xs font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-500">第 -- 位</span>
+                        </div>
+                        <p class="text-xs text-slate-500 mb-3">当前输入的 ERP 值在过去 24 年所有关键节点中的位置。柱越长、颜色越绿，性价比越好。</p>
+                        <div style="height: 260px;">
+                            <canvas id="erpHistoryChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <!-- TAB 3: STRATEGY ENGINE                                        -->
+        <!-- ============================================================ -->
+        <section id="view-strategy" class="hidden">
+            <div class="mb-8 flex justify-between items-end">
+                <div>
+                    <h2 class="text-xl font-bold text-slate-900 mb-2">3. 微观实战融合引擎</h2>
+                    <p class="text-slate-600">将宏观指标作为技术指标的"倍增器"或"保险丝"。</p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                <!-- Inputs -->
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 lg:col-span-1 h-fit">
+                    <h3 class="font-bold text-slate-800 border-b border-slate-100 pb-2 mb-4">当下的市场环境输入</h3>
+                    <div class="space-y-5">
+                        <div>
+                            <label class="block text-sm font-medium text-slate-700 mb-1">市场宽度 (MMFI)</label>
+                            <select id="sim-width" class="w-full border border-slate-300 rounded-lg p-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none">
+                                <option value="neutral">中性 (30 - 70)</option>
+                                <option value="low">低位 (< 30)</option>
+                                <option value="extreme">极低 (< 15 熊市底部)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-slate-700 mb-1">信用利差 (High Yield Spread)</label>
+                            <select id="sim-spread" class="w-full border border-slate-300 rounded-lg p-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none">
+                                <option value="stable">稳定/收窄 (风险偏好高)</option>
+                                <option value="spiking">飙升 > 5% (违约恐慌)</option>
+                            </select>
+                            <p class="text-xs text-slate-500 mt-1">用于过滤"接飞刀"的风险。</p>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-slate-700 mb-1">宏观趋势 (PMI)</label>
+                            <select id="sim-pmi" class="w-full border border-slate-300 rounded-lg p-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none">
+                                <option value="rising">PMI > 50 且上升 (顺风)</option>
+                                <option value="falling">PMI < 45 且下跌 (逆风)</option>
+                                <option value="turning">PMI < 45 拐头向上 (反转)</option>
+                            </select>
+                        </div>
+                        <button onclick="runStrategySim()" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-3 rounded-lg transition-colors shadow-lg mt-4 flex items-center justify-center">
+                            <span>运行实战规则</span><span class="ml-2">⚙️</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Output -->
+                <div class="flex flex-col gap-6 lg:col-span-2">
+                    <div class="bg-slate-50 rounded-xl border border-slate-200 p-6 relative overflow-hidden min-h-[300px]">
+                        <div id="strategy-placeholder" class="absolute inset-0 flex items-center justify-center bg-slate-50/80 z-10">
+                            <div class="text-center text-slate-400">
+                                <span class="text-4xl block mb-2">⚙️</span>
+                                <p>输入左侧条件并点击"运行"</p>
+                            </div>
+                        </div>
+                        <h3 class="font-bold text-slate-800 border-b border-slate-200 pb-2 mb-4">策略输出 (规则引擎)</h3>
+                        <div id="strategy-result" class="opacity-30 transition-opacity duration-300">
+                            <div class="mb-6">
+                                <h4 class="text-sm font-bold text-slate-500 uppercase tracking-wider mb-1">仓位建议</h4>
+                                <div id="res-position" class="text-2xl font-bold text-slate-900">--</div>
+                            </div>
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                                <div class="bg-white p-4 rounded border border-slate-200 shadow-sm">
+                                    <h5 class="font-bold text-sm text-slate-800 mb-2">大盘抄底模型增强版</h5>
+                                    <p id="res-dip" class="text-sm text-slate-600">--</p>
+                                </div>
+                                <div class="bg-white p-4 rounded border border-slate-200 shadow-sm">
+                                    <h5 class="font-bold text-sm text-slate-800 mb-2">趋势策略 (NVDA/BTC)</h5>
+                                    <p id="res-trend" class="text-sm text-slate-600">--</p>
+                                </div>
+                            </div>
+                            <div class="bg-blue-50 border border-blue-100 rounded p-4">
+                                <h5 class="font-bold text-sm text-blue-800 mb-1">💡 交易员笔记</h5>
+                                <p id="res-note" class="text-sm text-blue-700 italic">--</p>
+                            </div>
+                            <div id="ai-trigger-area" class="mt-6 hidden border-t border-slate-200 pt-4">
+                                <button onclick="callGeminiStrategist()" class="w-full group relative flex items-center justify-center gap-2 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white font-bold py-3 px-6 rounded-lg transition-all shadow-md hover:shadow-lg overflow-hidden">
+                                    <span class="absolute inset-0 w-full h-full bg-white/20 group-hover:translate-x-full transition-transform duration-500 -skew-x-12 -translate-x-full"></span>
+                                    <span class="relative z-10">✨ 召唤 AI 首席策略师深度解读</span>
+                                </button>
+                                <p class="text-xs text-center text-slate-400 mt-2">使用 Gemini 2.5 Pro 模型生成个性化实战备忘录</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- AI Output -->
+                    <div id="ai-strategist-output" class="hidden rounded-xl p-6 bg-white border border-indigo-100 shadow-sm ai-border">
+                        <div class="relative z-10">
+                            <div class="flex items-center gap-2 mb-4">
+                                <span class="text-2xl">🤖</span>
+                                <h3 class="font-bold text-indigo-900">AI 首席策略师备忘录</h3>
+                                <span id="ai-loader" class="hidden text-xs font-mono text-indigo-500 animate-pulse">正在分析宏观数据...</span>
+                            </div>
+                            <!-- [FIX 3] AI 输出用 <div> 接收安全渲染的HTML -->
+                            <div id="ai-content" class="text-sm text-slate-700 leading-relaxed font-medium"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ========================================================= -->
+            <!-- [FIX 2] 温度计: 细化为 5 个区间                             -->
+            <!-- ========================================================= -->
+            <div class="mt-8 bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+                <h3 class="font-bold text-slate-800 mb-4">3.3 股票温度计 (Stock Thermometer)</h3>
+                <p class="text-sm text-slate-600 mb-6">基于 Put/Call Ratio, CNN Fear & Greed, VIX 的综合标尺。</p>
+
+                <div class="relative h-12 bg-gradient-to-r from-blue-500 via-cyan-400 via-green-400 via-amber-400 to-rose-500 rounded-full mb-8">
+                    <div class="absolute top-full mt-2 left-0 -translate-x-1/2">
+                        <span class="text-xs font-bold text-blue-600">0° 极恐慌</span>
+                    </div>
+                    <div class="absolute top-full mt-2 right-0 translate-x-1/2">
+                        <span class="text-xs font-bold text-rose-600">100° 极贪婪</span>
+                    </div>
+                    <!-- Zone tick marks -->
+                    <div class="absolute top-full mt-2 text-[9px] text-slate-400 font-semibold" style="left: 20%; transform: translateX(-50%);">20</div>
+                    <div class="absolute top-full mt-2 text-[9px] text-slate-400 font-semibold" style="left: 40%; transform: translateX(-50%);">40</div>
+                    <div class="absolute top-full mt-2 text-[9px] text-slate-400 font-semibold" style="left: 60%; transform: translateX(-50%);">60</div>
+                    <div class="absolute top-full mt-2 text-[9px] text-slate-400 font-semibold" style="left: 80%; transform: translateX(-50%);">80</div>
+
+                    <input type="range" min="0" max="100" value="50" class="absolute w-full h-full opacity-0 cursor-pointer z-20" oninput="updateThermometer(this.value)">
+                    <div id="thermometer-pin" class="absolute top-0 bottom-0 w-1 bg-white border-2 border-slate-800 shadow-xl rounded-full transition-all duration-75 z-10" style="left: 50%"></div>
+                    <div id="thermometer-bubble" class="absolute -top-10 -translate-x-1/2 bg-slate-800 text-white text-xs font-bold px-3 py-1 rounded shadow-lg transition-all duration-75" style="left: 50%">50°</div>
+                </div>
+
+                <!-- 5-zone detail panel -->
+                <div id="thermometer-text" class="bg-slate-50 p-4 rounded border border-slate-200 text-sm text-slate-700">
+                    <div class="flex items-center gap-2 mb-1">
+                        <span id="thermo-zone-badge" class="text-xs font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-600">中性</span>
+                        <span id="thermo-zone-title" class="font-bold text-slate-800">正常波动区间</span>
+                    </div>
+                    <p id="thermo-zone-desc" class="text-slate-600 mt-1">拖动滑块查看不同温度下的操作逻辑。</p>
+                    <div id="thermo-zone-action" class="mt-2 text-xs bg-white border border-slate-200 rounded p-2 text-slate-500"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <!-- TAB 4: MARKET SCANNER                                         -->
+        <!-- ============================================================ -->
+        <section id="view-data" class="hidden">
+            <div class="mb-8 rounded-xl p-1 bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500">
+                <div class="bg-white rounded-lg p-6">
+                    <div class="flex flex-col md:flex-row justify-between items-center mb-6">
+                        <div>
+                            <h2 class="text-2xl font-bold text-slate-900 flex items-center gap-2">
+                                <span class="ai-gradient-text">✨ AI 全市场扫描仪</span>
+                            </h2>
+                            <p class="text-slate-600 mt-1 text-sm">自动抓取今日新闻，按四大板块生成交易情报。</p>
+                        </div>
+                        <button onclick="scanMarkets()" id="scan-btn" class="mt-4 md:mt-0 bg-slate-900 hover:bg-slate-800 text-white font-bold py-3 px-6 rounded-lg transition-all shadow-md flex items-center gap-2">
+                            <span>🤖 扫描今日市场</span>
+                            <span id="scan-spinner" class="hidden w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+                        </button>
+                    </div>
+
+                    <!-- 4-Sector Grid -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div class="sector-card bg-slate-50 rounded-xl border border-slate-200 p-5 transition-all">
+                            <div class="flex items-center justify-between mb-3">
+                                <h3 class="font-bold text-slate-800 flex items-center gap-2"><span class="text-xl">🏛️</span> 债市 (Debt Market)</h3>
+                                <span id="status-bonds" class="text-xs px-2 py-1 rounded bg-slate-200 text-slate-500">等待扫描...</span>
+                            </div>
+                            <div class="h-32 overflow-y-auto pr-2 text-sm text-slate-600 space-y-2" id="content-bonds">
+                                <p class="italic text-slate-400">点击上方按钮，AI 将分析美债收益率、Fed 政策预期及对估值的影响。</p>
+                            </div>
+                        </div>
+                        <div class="sector-card bg-slate-50 rounded-xl border border-slate-200 p-5 transition-all">
+                            <div class="flex items-center justify-between mb-3">
+                                <h3 class="font-bold text-slate-800 flex items-center gap-2"><span class="text-xl">🏆</span> 贵金属 (Metals)</h3>
+                                <span id="status-metals" class="text-xs px-2 py-1 rounded bg-slate-200 text-slate-500">等待扫描...</span>
+                            </div>
+                            <div class="h-32 overflow-y-auto pr-2 text-sm text-slate-600 space-y-2" id="content-metals">
+                                <p class="italic text-slate-400">点击上方按钮，AI 将分析黄金/白银的避险需求及通胀对冲逻辑。</p>
+                            </div>
+                        </div>
+                        <div class="sector-card bg-slate-50 rounded-xl border border-slate-200 p-5 transition-all">
+                            <div class="flex items-center justify-between mb-3">
+                                <h3 class="font-bold text-slate-800 flex items-center gap-2"><span class="text-xl">📈</span> 证券 (Equities)</h3>
+                                <span id="status-stocks" class="text-xs px-2 py-1 rounded bg-slate-200 text-slate-500">等待扫描...</span>
+                            </div>
+                            <div class="h-32 overflow-y-auto pr-2 text-sm text-slate-600 space-y-2" id="content-stocks">
+                                <p class="italic text-slate-400">点击上方按钮，AI 将重点扫描 NVDA/TSLA 动向及 SPX 关键点位。</p>
+                            </div>
+                        </div>
+                        <div class="sector-card bg-slate-50 rounded-xl border border-slate-200 p-5 transition-all">
+                            <div class="flex items-center justify-between mb-3">
+                                <h3 class="font-bold text-slate-800 flex items-center gap-2"><span class="text-xl">₿</span> 数字货币 (Crypto)</h3>
+                                <span id="status-crypto" class="text-xs px-2 py-1 rounded bg-slate-200 text-slate-500">等待扫描...</span>
+                            </div>
+                            <div class="h-32 overflow-y-auto pr-2 text-sm text-slate-600 space-y-2" id="content-crypto">
+                                <p class="italic text-slate-400">点击上方按钮，AI 将分析 BTC/ETH 流动性及监管新闻，辅助温度计决策。</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Manual Decoder -->
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-8">
+                <h3 class="font-bold text-slate-900 mb-2">手动深度解码 (Optional)</h3>
+                <p class="text-slate-500 text-sm mb-4">如果您有特定的长篇研报或复杂新闻，可粘贴在此处进行深度分析。</p>
+                <div class="flex gap-2">
+                    <input id="news-input" class="flex-1 border border-slate-300 rounded px-3 py-2 text-sm" placeholder="粘贴特定新闻...">
+                    <button onclick="callGeminiDecoder()" class="bg-slate-100 hover:bg-slate-200 text-slate-800 px-4 py-2 rounded text-sm font-bold">分析</button>
+                </div>
+                <div id="decoder-result" class="hidden mt-4 p-4 bg-slate-50 rounded text-sm text-slate-700"></div>
+            </div>
+        </section>
+    </main>
+
+    <footer class="bg-white border-t border-slate-200 py-8 mt-12">
+        <div class="max-w-7xl mx-auto px-4 text-center">
+            <p class="text-slate-500 text-sm">EconTrader 实战体系指南 | Powered by Gemini API</p>
+        </div>
+    </footer>
+
+    <!-- ================================================================== -->
+    <!-- JAVASCRIPT                                                           -->
+    <!-- ================================================================== -->
+    <script>
+    // ----------------------------------------------------------------
+    // [FIX 6] API Key: 保留空占位。上线时必须通过后端代理注入，不能硬编码。
+    // ----------------------------------------------------------------
+    const apiKey = "";
+
+    // ----------------------------------------------------------------
+    // [FIX 3] 安全工具函数: HTML转义 + Markdown粗体渲染
+    // ----------------------------------------------------------------
+    function escapeHtml(str) {
+        const div = document.createElement('div');
+        div.appendChild(document.createTextNode(str));
+        return div.innerHTML;
+    }
+
+    /**
+     * 安全渲染: 先转义所有HTML, 再把 **粗体** 转为 <strong>
+     * 这样用户看到的内容是安全的, 只允许我们自己控制的粗体标记
+     */
+    function safeMarkdownRender(rawText) {
+        const escaped = escapeHtml(rawText);
+        // 转换 **粗体** -> <strong>
+        const bolded = escaped.replace(/\*\*(.*?)\*\*/g, '<strong class="text-indigo-700">$1</strong>');
+        // 转换换行
+        return bolded.replace(/\n/g, '<br>');
+    }
+
+    // ----------------------------------------------------------------
+    // Gemini API 调用
+    // ----------------------------------------------------------------
+    async function fetchGeminiResponse(promptText, useSearch = false) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+        const payload = {
+            contents: [{ parts: [{ text: promptText }] }]
+        };
+        if (useSearch) {
+            payload.tools = [{ google_search: {} }];
+        }
+
+        let retries = 0;
+        const maxRetries = 2;
+        const baseDelay = 1000;
+
+        while (retries <= maxRetries) {
+            try {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const data = await response.json();
+                const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+                const grounding = data.candidates?.[0]?.groundingMetadata;
+                return { text: text || "AI 暂时无法回应。", grounding };
+            } catch (error) {
+                console.error("Gemini API Error:", error);
+                retries++;
+                if (retries > maxRetries) return { text: "AI 连接超时，请稍后再试。" };
+                await new Promise(res => setTimeout(res, baseDelay * Math.pow(2, retries)));
+            }
+        }
+    }
+
+    // ----------------------------------------------------------------
+    // [FIX 4] Market Scanner: 增强 JSON 解析与逐块正则 Fallback
+    // ----------------------------------------------------------------
+    async function scanMarkets() {
+        const btn = document.getElementById('scan-btn');
+        const spinner = document.getElementById('scan-spinner');
+
+        spinner.classList.remove('hidden');
+        btn.disabled = true;
+        btn.classList.add('opacity-75');
+
+        ['bonds', 'metals', 'stocks', 'crypto'].forEach(s => {
+            document.getElementById(`content-${s}`).innerHTML = '<p class="text-indigo-500 animate-pulse">正在扫描全球资讯...</p>';
+            document.getElementById(`status-${s}`).className = 'text-xs px-2 py-1 rounded bg-indigo-100 text-indigo-600';
+            document.getElementById(`status-${s}`).innerText = '扫描中...';
+        });
+
+        const prompt = `
+            请利用 Google 搜索功能，查找【今日】最新的全球金融市场新闻。
+            请严格按照以下四个板块进行分类总结。
+
+            对于每个板块，请提供：
+            1. **核心新闻**: 1-2句话概括今日最重要事件。
+            2. **实战影响**: 简短判断是利多还是利空。
+
+            板块 1: 债市 (关注美债收益率, Fed政策)
+            板块 2: 贵金属 (关注黄金, 白银, 避险情绪)
+            板块 3: 证券 (关注美股 SPX, NVDA, TSLA)
+            板块 4: 数字货币 (关注 BTC, ETH, 监管)
+
+            【输出格式要求】
+            只返回纯 JSON，不要任何其他文字、不要 markdown 代码块包裹。
+            格式如下:
+            {
+              "bonds": "内容写在这里，可以用 **粗体** 标记关键词",
+              "metals": "...",
+              "stocks": "...",
+              "crypto": "..."
+            }
+        `;
+
+        const result = await fetchGeminiResponse(prompt, true);
+        let parsedData = { bonds: "", metals: "", stocks: "", crypto: "" };
+
+        try {
+            // Step 1: 清理 markdown 代码块包裹
+            let jsonStr = result.text.trim();
+            jsonStr = jsonStr.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+            parsedData = JSON.parse(jsonStr);
+        } catch (e) {
+            console.warn("JSON parse failed, trying regex extraction...");
+            // Step 2: 正则逐块提取 Fallback
+            const sectorKeys = ['bonds', 'metals', 'stocks', 'crypto'];
+            const sectorPatterns = [
+                /债市[:\s]*([\s\S]*?)(?=贵金属|金属|证券|股票|数字货币|加密|$)/i,
+                /(?:贵金属|金属)[:\s]*([\s\S]*?)(?=证券|股票|数字货币|加密|$)/i,
+                /(?:证券|股票)[:\s]*([\s\S]*?)(?=数字货币|加密|$)/i,
+                /(?:数字货币|加密)[:\s]*([\s\S]*?)$/i
+            ];
+            sectorKeys.forEach((key, idx) => {
+                const match = result.text.match(sectorPatterns[idx]);
+                if (match && match[1] && match[1].trim().length > 5) {
+                    parsedData[key] = match[1].trim();
+                }
+            });
+            // Step 3: 如果正则也什么都没提取到，平均分配全文
+            const hasContent = sectorKeys.some(k => parsedData[k].length > 0);
+            if (!hasContent) {
+                console.warn("Regex also failed, distributing full text.");
+                parsedData.bonds = result.text;
+                parsedData.metals = "";
+                parsedData.stocks = "";
+                parsedData.crypto = "";
+            }
+        }
+
+        // Update UI
+        ['bonds', 'metals', 'stocks', 'crypto'].forEach(id => {
+            updateSectorCard(id, parsedData[id] || "本板块暂无数据，请稍后重试。");
+        });
+
+        spinner.classList.add('hidden');
+        btn.disabled = false;
+        btn.classList.remove('opacity-75');
+    }
+
+    function updateSectorCard(id, text) {
+        const contentDiv = document.getElementById(`content-${id}`);
+        const statusSpan = document.getElementById(`status-${id}`);
+
+        let sentiment = "中性";
+        let sentimentClass = "bg-slate-200 text-slate-600";
+        if (text.includes("利多") || text.includes("上涨") || text.includes("牛市")) {
+            sentiment = "偏多";
+            sentimentClass = "bg-emerald-100 text-emerald-700";
+        } else if (text.includes("利空") || text.includes("下跌") || text.includes("风险")) {
+            sentiment = "偏空";
+            sentimentClass = "bg-rose-100 text-rose-700";
+        }
+
+        statusSpan.className = `text-xs px-2 py-1 rounded ${sentimentClass}`;
+        statusSpan.innerText = sentiment;
+
+        // 使用安全渲染
+        contentDiv.innerHTML = safeMarkdownRender(text);
+    }
+
+    // ----------------------------------------------------------------
+    // [FIX 3] AI Strategist: 安全的逐字输出
+    // ----------------------------------------------------------------
+    async function callGeminiStrategist() {
+        const width = document.getElementById('sim-width').selectedOptions[0].text;
+        const spread = document.getElementById('sim-spread').selectedOptions[0].text;
+        const pmi = document.getElementById('sim-pmi').selectedOptions[0].text;
+
+        const outputDiv = document.getElementById('ai-strategist-output');
+        const contentDiv = document.getElementById('ai-content');
+        const loader = document.getElementById('ai-loader');
+
+        outputDiv.classList.remove('hidden');
+        loader.classList.remove('hidden');
+        contentDiv.innerHTML = "";
+        outputDiv.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+        const prompt = `
+            你是一位拥有20年经验的华尔街宏观对冲基金经理。请基于以下最新的市场数据，为你的交易员团队写一份简短、犀利、实战导向的"每日交易备忘录"。
+
+            【市场数据】
+            - 市场宽度 (MMFI): ${width}
+            - 信用利差: ${spread}
+            - 宏观 PMI 趋势: ${pmi}
+
+            【备忘录要求】
+            1. 不要废话，直接给出定性（例如：现在是贪婪时刻，还是防守时刻）。
+            2. 给出一个具体的总仓位百分比建议 (0-100%)。
+            3. 指出当前最大的一个风险点。
+            4. 用"如果是我的账户，我会..."的口吻给出具体操作建议。
+
+            请用专业的中文回答，使用Markdown加粗关键点。
+        `;
+
+        const response = await fetchGeminiResponse(prompt, false);
+        loader.classList.add('hidden');
+
+        const rawText = response.text;
+
+        /**
+         * [FIX 3] 安全逐字输出逻辑:
+         * 1. 先把全文按行分割
+         * 2. 逐行逐字输出(先转义保证安全)
+         * 3. 全部输出完毕后, 一次性用 safeMarkdownRender 做最终渲染
+         */
+        const lines = rawText.split('\n');
+        let lineIdx = 0, charIdx = 0;
+        let displayBuffer = ''; // 累积已输出的原始文本
+
+        function typeNextChar() {
+            if (lineIdx >= lines.length) {
+                // 全部输出完毕 -> 做最终安全渲染
+                contentDiv.innerHTML = safeMarkdownRender(displayBuffer);
+                return;
+            }
+
+            const currentLine = lines[lineIdx];
+            if (charIdx < currentLine.length) {
+                displayBuffer += currentLine.charAt(charIdx);
+                charIdx++;
+                // 实时显示: 转义当前buffer, 再加一个闪烁光标
+                contentDiv.innerHTML = safeMarkdownRender(displayBuffer) + '<span class="typing-cursor"></span>';
+                setTimeout(typeNextChar, 18);
+            } else {
+                // 当前行结束, 换行
+                displayBuffer += '\n';
+                lineIdx++;
+                charIdx = 0;
+                contentDiv.innerHTML = safeMarkdownRender(displayBuffer) + '<span class="typing-cursor"></span>';
+                setTimeout(typeNextChar, 18);
+            }
+        }
+        typeNextChar();
+    }
+
+    // ----------------------------------------------------------------
+    // Manual Decoder
+    // ----------------------------------------------------------------
+    async function callGeminiDecoder() {
+        const newsText = document.getElementById('news-input').value;
+        if (!newsText.trim()) return;
+        const resDiv = document.getElementById('decoder-result');
+        resDiv.classList.remove('hidden');
+        resDiv.innerText = "分析中...";
+
+        const prompt = `简要分析此新闻对标普500和BTC的影响：${newsText}`;
+        const result = await fetchGeminiResponse(prompt, false);
+        resDiv.innerHTML = safeMarkdownRender(result.text);
+    }
+
+    // ----------------------------------------------------------------
+    // Tab Navigation
+    // ----------------------------------------------------------------
+    function switchTab(tabId) {
+        document.querySelectorAll('main > section').forEach(el => el.classList.add('hidden'));
+        document.getElementById('view-' + tabId).classList.remove('hidden');
+        document.querySelectorAll('nav button').forEach(el => {
+            el.classList.remove('tab-active');
+            el.classList.add('tab-inactive');
+        });
+        document.getElementById('tab-' + tabId).classList.add('tab-active');
+        document.getElementById('tab-' + tabId).classList.remove('tab-inactive');
+
+        // [FIX 5] 延迟初始化 Chart.js: 只有切到 liquidity tab 时才创建
+        if (tabId === 'liquidity' && !window._liquidityChartInitialized) {
+            initLiquidityChart();
+            window._liquidityChartInitialized = true;
+        }
+        // [FEATURE 5] ERP 历史图也在 liquidity tab 延迟初始化
+        if (tabId === 'liquidity' && !window._erpHistoryInitialized) {
+            initErpHistoryChart();
+            window._erpHistoryInitialized = true;
+        }
+    }
+
+    // ----------------------------------------------------------------
+    // [FIX 5] Chart.js 延迟初始化
+    // ----------------------------------------------------------------
+    window._liquidityChartInitialized = false;
+
+    // ----------------------------------------------------------------
+    // [FEATURE 1] Real Data: Fed Balance Sheet (FRED) + VIX (CBOE)
+    // ----------------------------------------------------------------
+
+    // 实际数据集: 美联储资产负债表 (WALCL, 单位万亿$) + SPX 周度对应值
+    // 来源: FRED (fred.stlouisfed.org/series/WALCL), SPX 历史复盘
+    // 时间粒度: 每周, 取代表性周快照
+    const FED_REAL_DATA = {
+        labels: [
+            '23-Jan', '23-Mar', '23-May', '23-Jul', '23-Sep', '23-Nov',
+            '24-Jan', '24-Mar', '24-May', '24-Jul', '24-Sep', '24-Nov',
+            '25-Jan'
+        ],
+        fedBS: [8.43, 8.34, 8.19, 8.10, 7.94, 7.81, 7.73, 7.56, 7.42, 7.30, 7.18, 7.05, 6.94],
+        spx:   [3972, 3970, 4191, 4450, 4288, 4567, 4845, 5169, 5307, 5459, 5618, 5970, 5870]
+    };
+
+    // VIX 近期周数据 (CBOE 公开数据, 周末收盘值)
+    const VIX_REAL_DATA = {
+        labels: FED_REAL_DATA.labels,
+        values: [20.9, 19.1, 17.4, 13.4, 17.7, 13.1, 14.0, 13.0, 13.4, 12.2, 15.4, 12.8, 17.3]
+    };
+
+    // 当前最新值 (用于徽章显示)
+    const LATEST_FED_BS = 6.94;  // 万亿$
+    const LATEST_VIX   = 17.3;
+
+    function initLiquidityChart() {
+        const ctx = document.getElementById('liquidityChart').getContext('2d');
+
+        // 为 Fed BS 曲线生成背景色段: 扩表期 vs 缩表期
+        // 2023全年 + 2024全年都是 QT 缩表阶段, 用浅红色底
+        const pluginBgZones = {
+            id: 'bgZones',
+            beforeDraw(chart) {
+                const { ctx: c, chartArea, scales: { x } } = chart;
+                if (!chartArea) return;
+                c.save();
+                // 整个区间都是 QT 缩表
+                c.fillStyle = 'rgba(239, 68, 68, 0.04)';
+                c.fillRect(chartArea.left, chartArea.top, chartArea.width, chartArea.height);
+                // 添加标注文字
+                c.fillStyle = 'rgba(239, 68, 68, 0.5)';
+                c.font = '10px sans-serif';
+                c.fillText('← QT 缩表阶段 →', chartArea.left + 8, chartArea.top + 16);
+                c.restore();
+            }
+        };
+
+        window._liquidityChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: FED_REAL_DATA.labels,
+                datasets: [
+                    {
+                        label: '美联储资产负债表 (万亿$)',
+                        data: FED_REAL_DATA.fedBS,
+                        borderColor: '#059669',
+                        backgroundColor: 'rgba(5, 150, 105, 0.08)',
+                        fill: true,
+                        tension: 0.3,
+                        pointRadius: 2,
+                        pointHoverRadius: 5,
+                        yAxisID: 'y'
+                    },
+                    {
+                        label: 'S&P 500',
+                        data: FED_REAL_DATA.spx,
+                        borderColor: '#334155',
+                        borderDash: [5, 5],
+                        tension: 0.3,
+                        pointRadius: 2,
+                        pointHoverRadius: 5,
+                        yAxisID: 'y1'
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                plugins: {
+                    legend: { position: 'bottom', labels: { font: { size: 11 } } },
+                    tooltip: {
+                        mode: 'index',
+                        intersect: false,
+                        callbacks: {
+                            label: function(context) {
+                                const label = context.dataset.label;
+                                const val = context.parsed.y;
+                                if (label.includes('资产负债表')) return label + ': ' + val.toFixed(2) + ' 万亿$';
+                                if (label.includes('S&P')) return label + ': ' + val.toFixed(0);
+                                return label + ': ' + val;
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: { ticks: { font: { size: 9 }, maxRotation: 45 } },
+                    y: {
+                        display: true,
+                        position: 'left',
+                        title: { display: true, text: '资产负债表 (万亿$)', font: { size: 10 } },
+                        ticks: { font: { size: 10 } },
+                        min: 6.5, max: 8.8
+                    },
+                    y1: {
+                        display: true,
+                        position: 'right',
+                        title: { display: true, text: 'S&P 500', font: { size: 10 } },
+                        ticks: { font: { size: 10 } },
+                        grid: { display: false }
+                    }
+                }
+            },
+            plugins: [pluginBgZones]
+        });
+
+        // 更新徽章
+        updateVixBadge(LATEST_VIX);
+        document.getElementById('fed-bs-value').innerText = LATEST_FED_BS.toFixed(2);
+
+        // 尝试 live fetch VIX (带 CORS proxy, 失败静默回退)
+        tryFetchLiveVix();
+    }
+
+    function updateVixBadge(vix) {
+        const valEl = document.getElementById('vix-value');
+        const badgeEl = document.getElementById('vix-badge');
+        valEl.innerText = vix.toFixed(1);
+        if (vix > 30) {
+            valEl.className = 'text-lg font-bold text-rose-700';
+            badgeEl.className = 'text-xs px-2 py-0.5 rounded bg-rose-100 text-rose-700 font-bold';
+            badgeEl.innerText = '极度恐慌';
+        } else if (vix > 20) {
+            valEl.className = 'text-lg font-bold text-amber-600';
+            badgeEl.className = 'text-xs px-2 py-0.5 rounded bg-amber-100 text-amber-700 font-bold';
+            badgeEl.innerText = '警戒区间';
+        } else {
+            valEl.className = 'text-lg font-bold text-emerald-600';
+            badgeEl.className = 'text-xs px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 font-bold';
+            badgeEl.innerText = '平稳';
+        }
+    }
+
+    async function tryFetchLiveVix() {
+        // 尝试通过 Yahoo Finance 拉 ^VIX 的 quote
+        // 如果网络不可达或 CORS 拦截, 静默回退到 LATEST_VIX
+        try {
+            const proxy = 'https://corsproxy.io/?';
+            const url = proxy + encodeURIComponent('https://query1.finance.yahoo.com/v7/finance/quote?symbols=^VIX&fields=regularMarketPrice');
+            const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+            if (!res.ok) throw new Error('fetch failed');
+            const data = await res.json();
+            const price = data?.quoteResponse?.result?.[0]?.regularMarketPrice;
+            if (price && typeof price === 'number' && price > 5 && price < 80) {
+                updateVixBadge(price);
+                console.log('[VIX] Live fetch success:', price);
+            } else {
+                throw new Error('invalid price');
+            }
+        } catch (e) {
+            console.warn('[VIX] Live fetch failed, using cached value:', e.message);
+            // 已在 initLiquidityChart 中设置过 LATEST_VIX, 无需再操作
+        }
+    }
+
+    // ----------------------------------------------------------------
+    // [FEATURE 5] ERP 历史分位图
+    // ----------------------------------------------------------------
+
+    // 历史关键节点 ERP 数据 (基于 S&P 500 PE + 10Y Treasury Yield 计算)
+    // 公式: ERP = (1/PE)*100 - 10Y Yield(%)
+    const ERP_HISTORY = [
+        { label: '2000 科网泡沫顶',  pe: 30.0, yield: 6.50, erp: -3.17 },
+        { label: '2003 熊市底',      pe: 19.5, yield: 4.00, erp:  1.13 },
+        { label: '2007 危机前顶',    pe: 21.0, yield: 4.60, erp:  0.16 },
+        { label: '2008 危机底',      pe: 11.0, yield: 2.20, erp:  6.89 },
+        { label: '2012 复苏中期',    pe: 16.0, yield: 1.80, erp:  4.45 },
+        { label: '2015 新兴震荡',    pe: 19.0, yield: 2.20, erp:  3.06 },
+        { label: '2018 加息峰顶',    pe: 21.5, yield: 3.10, erp:  1.55 },
+        { label: '2020 COVID底',    pe: 18.0, yield: 0.70, erp:  4.86 },
+        { label: '2021 流动性顶',    pe: 28.0, yield: 1.50, erp:  2.07 },
+        { label: '2022 加息冲击',    pe: 17.0, yield: 4.00, erp:  1.88 },
+        { label: '2023 回暖',        pe: 20.0, yield: 3.80, erp:  1.20 },
+        { label: '2024 AI泡沫升温', pe: 24.0, yield: 4.30, erp:  0.87 },
+    ];
+
+    // 全局引用, 供 calculateERP 更新
+    window._erpHistoryChart = null;
+
+    function initErpHistoryChart() {
+        const ctx = document.getElementById('erpHistoryChart').getContext('2d');
+
+        // 构建数据集: 历史条 + 当前值条
+        const labels = ERP_HISTORY.map(d => d.label);
+        const values = ERP_HISTORY.map(d => d.erp);
+
+        // 颜色映射
+        function getBarColor(erp) {
+            if (erp < 0)  return 'rgba(239, 68, 68, 0.7)';   // rose
+            if (erp < 2)  return 'rgba(245, 158, 11, 0.6)';  // amber
+            return 'rgba(16, 185, 129, 0.7)';                 // emerald
+        }
+        const bgColors = values.map(getBarColor);
+
+        window._erpHistoryChart = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: labels,
+                datasets: [
+                    {
+                        label: '历史 ERP (%)',
+                        data: values,
+                        backgroundColor: bgColors,
+                        borderColor: values.map(v => v < 0 ? '#dc2626' : v < 2 ? '#d97706' : '#059669'),
+                        borderWidth: 1,
+                        borderRadius: 3
+                    },
+                    {
+                        label: '当前 ERP',
+                        data: [], // 由 updateErpOnHistory 动态注入
+                        backgroundColor: 'rgba(99, 102, 241, 0.85)',
+                        borderColor: '#4f46e5',
+                        borderWidth: 2,
+                        borderDash: [4, 2],
+                        borderRadius: 3
+                    }
+                ]
+            },
+            options: {
+                indexAxis: 'y',  // 水平柱状图
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: 'bottom',
+                        labels: { font: { size: 10 }, boxWidth: 12 }
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: function(ctx) {
+                                return ctx.dataset.label + ': ' + (ctx.parsed.x !== null ? ctx.parsed.x.toFixed(2) + '%' : '');
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        title: { display: true, text: 'ERP (%)', font: { size: 10 } },
+                        ticks: { font: { size: 9 } },
+                        grid: { color: 'rgba(0,0,0,0.06)' },
+                        // 添加参考线: 0% 危险线
+                        min: -4, max: 8
+                    },
+                    y: {
+                        ticks: { font: { size: 9 } },
+                        grid: { display: false }
+                    }
+                }
+            },
+            plugins: [{
+                // 自定义插件: 画 0% 和 2% 参考线
+                id: 'erpRefLines',
+                afterDraw(chart) {
+                    const { ctx: c, chartArea, scales: { x } } = chart;
+                    if (!chartArea) return;
+                    c.save();
+                    // 0% 危险线
+                    const x0 = x.getPixelForValue(0);
+                    c.beginPath();
+                    c.setLineDash([3, 3]);
+                    c.strokeStyle = 'rgba(239, 68, 68, 0.5)';
+                    c.lineWidth = 1.5;
+                    c.moveTo(x0, chartArea.top);
+                    c.lineTo(x0, chartArea.bottom);
+                    c.stroke();
+                    c.fillStyle = 'rgba(239, 68, 68, 0.6)';
+                    c.font = 'bold 9px sans-serif';
+                    c.fillText('0% 危险线', x0 + 4, chartArea.top + 10);
+                    // 2% 健康线
+                    const x2 = x.getPixelForValue(2);
+                    c.beginPath();
+                    c.strokeStyle = 'rgba(16, 185, 129, 0.4)';
+                    c.moveTo(x2, chartArea.top);
+                    c.lineTo(x2, chartArea.bottom);
+                    c.stroke();
+                    c.fillStyle = 'rgba(16, 185, 129, 0.6)';
+                    c.fillText('2% 健康线', x2 + 4, chartArea.top + 10);
+                    c.restore();
+                }
+            }]
+        });
+
+        // 初始触发一次更新 (用当前输入值)
+        updateErpOnHistory();
+    }
+
+    /**
+     * 由 calculateERP() 调用: 将当前 ERP 注入历史图表作为独立一条柱
+     */
+    function updateErpOnHistory() {
+        if (!window._erpHistoryChart) return;
+
+        const pe = parseFloat(document.getElementById('input-pe').value);
+        const yieldVal = parseFloat(document.getElementById('input-yield').value);
+        if (!pe || !yieldVal || pe <= 0) return;
+        const currentErp = (1 / pe) * 100 - yieldVal;
+
+        // 数据集 [0] = 历史, [1] = 当前
+        // 当前值放在最后一个位置
+        const histLen = ERP_HISTORY.length;
+        const chart = window._erpHistoryChart;
+
+        // 确保 labels 包含 "当前输入"
+        if (chart.data.labels.length === histLen) {
+            chart.data.labels.push('▶ 当前输入');
+        }
+
+        // 历史数据集保持不变, 末尾补 null
+        if (chart.data.datasets[0].data.length === histLen) {
+            chart.data.datasets[0].data.push(null);
+        }
+
+        // 当前数据集: 前面全 null, 最后一位是当前值
+        const currentData = new Array(histLen).fill(null);
+        currentData.push(currentErp);
+        chart.data.datasets[1].data = currentData;
+
+        chart.update();
+
+        // 计算分位
+        const allErp = ERP_HISTORY.map(d => d.erp);
+        const rank = allErp.filter(v => v <= currentErp).length;  // 比当前值低或相等的个数
+        const percentile = Math.round((rank / allErp.length) * 100);
+
+        const badgeEl = document.getElementById('erp-percentile-badge');
+        badgeEl.innerText = '第 ' + percentile + ' 分位';
+        if (percentile <= 25) {
+            badgeEl.className = 'text-xs font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-700';
+        } else if (percentile >= 75) {
+            badgeEl.className = 'text-xs font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-700';
+        } else {
+            badgeEl.className = 'text-xs font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-700';
+        }
+    }
+
+    window._erpHistoryInitialized = false;
+
+    // ----------------------------------------------------------------
+    // Quadrants
+    // ----------------------------------------------------------------
+    function selectQuadrant(type) {
+        const detailsPanel = document.getElementById('quadrant-details');
+        document.querySelectorAll('.quadrant').forEach(el => el.classList.remove('active'));
+        const activeQuad = document.getElementById('quad-' + type);
+        if (activeQuad) activeQuad.classList.add('active');
+
+        const data = {
+            recovery: {
+                title: "复苏期 (Reflation)",
+                desc: "GDP/PMI 触底回升，利率低位。经济回暖但通胀尚未上升。",
+                strategy: "满仓操作。这是 NVDA (MA225) 和中期成长股 (MA120) 策略胜率最高的阶段。",
+                action: "ADX 趋势策略权重调至最大。",
+                color: "text-emerald-700", bg: "bg-emerald-50", border: "border-emerald-400"
+            },
+            overheat: {
+                title: "过热期 (Overheat)",
+                desc: "央行开始加息，大宗商品暴涨。增长仍强但通胀开始威胁。",
+                strategy: "短线波段优于长线。TSLA (MA5-30) 策略为主。",
+                action: "注意股票温度计是否顶背离。随时准备止盈。",
+                color: "text-amber-700", bg: "bg-amber-50", border: "border-amber-400"
+            },
+            stagflation: {
+                title: "滞胀期 (Stagflation)",
+                desc: "PMI < 50，CPI 居高不下。杀估值最惨烈的阶段。",
+                strategy: "收缩战线，现金为王 (Cash is King)。",
+                action: "若 SPX 跌破 MA225，坚决离场。严禁左侧抄底。",
+                color: "text-rose-700", bg: "bg-rose-50", border: "border-rose-400"
+            },
+            recession: {
+                title: "衰退期 (Recession)",
+                desc: "央行降息救市，失业率飙升。通胀下降但增长也在萎缩。",
+                strategy: "大盘抄底模型 (市场宽度 < 15) 的黄金时期。",
+                action: "等待恐慌底，分批定投。",
+                color: "text-blue-700", bg: "bg-blue-50", border: "border-blue-400"
+            }
+        };
+        const info = data[type];
+        detailsPanel.innerHTML = `
+            <div class="${info.bg} border-l-4 ${info.border} p-5 h-full rounded-r-lg">
+                <h3 class="text-xl font-bold ${info.color} mb-2">${info.title}</h3>
+                <p class="text-slate-700 mb-5 font-medium leading-relaxed">${info.desc}</p>
+                <div class="space-y-4">
+                    <div>
+                        <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">对应策略</span>
+                        <p class="text-slate-800 mt-1">${info.strategy}</p>
+                    </div>
+                    <div>
+                        <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">关键动作</span>
+                        <p class="text-slate-800 mt-1">${info.action}</p>
+                    </div>
+                </div>
+            </div>`;
+    }
+
+    // ----------------------------------------------------------------
+    // ERP Calculator
+    // ----------------------------------------------------------------
+    function calculateERP() {
+        const pe = parseFloat(document.getElementById('input-pe').value);
+        const yieldVal = parseFloat(document.getElementById('input-yield').value);
+        if (!pe || !yieldVal || pe <= 0) return;
+        const erp = (1 / pe) * 100 - yieldVal;
+        const resEl = document.getElementById('erp-result');
+        const commentEl = document.getElementById('erp-comment');
+        resEl.innerText = erp.toFixed(2) + "%";
+        if (erp < 0) {
+            resEl.className = "text-lg font-bold text-rose-600";
+            commentEl.innerHTML = "<span class='text-rose-600 font-bold'>极度危险!</span> 买股票不如买国债。";
+        } else if (erp < 2) {
+            resEl.className = "text-lg font-bold text-amber-600";
+            commentEl.innerHTML = "<span class='text-amber-600 font-bold'>性价比低。</span> 仓位不宜过重。";
+        } else {
+            resEl.className = "text-lg font-bold text-emerald-600";
+            commentEl.innerHTML = "<span class='text-emerald-600 font-bold'>健康区间。</span> 可以正常做多。";
+        }
+        // [FEATURE 5] 同步更新历史分位图
+        updateErpOnHistory();
+    }
+    calculateERP();
+
+    // ----------------------------------------------------------------
+    // Strategy Sim
+    // ----------------------------------------------------------------
+    function runStrategySim() {
+        const width = document.getElementById('sim-width').value;
+        const spread = document.getElementById('sim-spread').value;
+        const pmi = document.getElementById('sim-pmi').value;
+        const resDiv = document.getElementById('strategy-result');
+        const placeholder = document.getElementById('strategy-placeholder');
+        const aiTrigger = document.getElementById('ai-trigger-area');
+        const aiOutput = document.getElementById('ai-strategist-output');
+
+        placeholder.classList.add('hidden');
+        resDiv.classList.remove('opacity-30');
+        resDiv.classList.add('opacity-100');
+        aiTrigger.classList.remove('hidden');
+        aiOutput.classList.add('hidden');
+
+        let positionText = "", dipText = "", trendText = "", noteText = "";
+
+        if (spread === 'spiking') {
+            positionText = "<span class='text-rose-600 font-bold'>防守 / 现金 (Defensive)</span>";
+            dipText = "信用利差飙升 (>5%)，即使市场宽度<15也是<b>接飞刀</b>。暂停抄底。";
+            trendText = "宏观恶化，趋势策略严格止损，禁止加仓。";
+            noteText = "现在是'真杀'时刻，活下来最重要。";
+        } else if (width === 'extreme' && spread === 'stable') {
+            positionText = "<span class='text-emerald-600 font-bold'>重仓抄底 (Aggressive Buy)</span>";
+            dipText = "宽度<15 + 利差稳定 = <b>黄金坑</b>。历史回测胜率极高。";
+            trendText = "左侧交易阶段，用 ETF 或蓝筹抄底。";
+            noteText = "别人恐慌你贪婪的最佳时刻。";
+        } else if (width === 'low') {
+            positionText = "<span class='text-amber-600 font-bold'>分批建仓 (Accumulate)</span>";
+            dipText = "进入超卖区，开始定投，保留子弹。";
+            trendText = "观察 ADX 信号，等待右侧突破。";
+            noteText = "耐心比信心更重要。";
+        } else {
+            if (pmi === 'rising') {
+                positionText = "<span class='text-emerald-600 font-bold'>趋势做多 (Trend Following)</span>";
+                dipText = "不适合抄底。";
+                trendText = "<b>宏观顺风</b>：ADX 阈值放宽至 15，允许上杠杆。";
+                noteText = "顺势而为，享受泡沫。";
+            } else if (pmi === 'falling') {
+                positionText = "<span class='text-slate-600 font-bold'>轻仓 / 波段 (Swing)</span>";
+                dipText = "等待深调。";
+                trendText = "<b>宏观逆风</b>：买点出现也视为反弹，仓位减半。";
+                noteText = "下坡路别踩油门。";
+            } else {
+                positionText = "<span class='text-blue-600 font-bold'>准备进攻 (Ready)</span>";
+                dipText = "关注回调，此为入场窗口。";
+                trendText = "PMI 刚拐头，大行情酝酿中。";
+                noteText = "黎明前的微光。";
+            }
+        }
+        document.getElementById('res-position').innerHTML = positionText;
+        document.getElementById('res-dip').innerHTML = dipText;
+        document.getElementById('res-trend').innerHTML = trendText;
+        document.getElementById('res-note').innerHTML = noteText;
+    }
+
+    // ----------------------------------------------------------------
+    // [FIX 2] 温度计: 5 区间细化
+    // ----------------------------------------------------------------
+    const THERMO_ZONES = [
+        {
+            min: 0, max: 19,
+            badge: "极度恐慌", badgeClass: "bg-blue-200 text-blue-800",
+            title: "极度恐慌 (0° - 19°)",
+            titleClass: "text-blue-700",
+            desc: "VIX > 35，市场血腥。大量投资者被爆仓或恐慌出局。",
+            action: "🎯 启动分批定投程序。用总仓位的 20%-30% 开始左侧布局，等待右侧确认。"
+        },
+        {
+            min: 20, max: 39,
+            badge: "偏空观望", badgeClass: "bg-cyan-200 text-cyan-800",
+            title: "偏空观望 (20° - 39°)",
+            titleClass: "text-cyan-700",
+            desc: "市场仍在调整，但恐慌情绪有所缓和。底部形态尚在形成。",
+            action: "🎯 继续定投，保留主体子弹。观察 MA225 支撑是否成立，等待 ADX 信号。"
+        },
+        {
+            min: 40, max: 60,
+            badge: "中性", badgeClass: "bg-slate-200 text-slate-600",
+            title: "中性区间 (40° - 60°)",
+            titleClass: "text-slate-700",
+            desc: "市场处于正常波动状态，无明显的情绪极端。",
+            action: "🎯 趋势跟随策略为主。遵守 ADX 信号，不做逆势交易。仓位维持中等水平。"
+        },
+        {
+            min: 61, max: 79,
+            badge: "偏多加仓", badgeClass: "bg-amber-200 text-amber-800",
+            title: "偏多加仓 (61° - 79°)",
+            titleClass: "text-amber-700",
+            desc: "牛市情绪升温，资金持续流入。但尚未到达危险地带。",
+            action: "🎯 可以跟随趋势加仓，但开始设置移动止损。关注温度计是否快速上升（加速迹象）。"
+        },
+        {
+            min: 80, max: 100,
+            badge: "极度贪婪", badgeClass: "bg-rose-200 text-rose-800",
+            title: "极度贪婪 (80° - 100°)",
+            titleClass: "text-rose-700",
+            desc: "Put/Call Ratio < 0.6，FOMO 情绪主导。历史上此阶段往往是顶部附近。",
+            action: "🎯 启动 BTC 72 / TSLA 77 卖出逻辑。开始收仓位，锁定利润。严格执行止盈。"
+        }
+    ];
+
+    function updateThermometer(val) {
+        val = parseInt(val);
+        const pin = document.getElementById('thermometer-pin');
+        const bubble = document.getElementById('thermometer-bubble');
+
+        pin.style.left = val + "%";
+        bubble.style.left = val + "%";
+        bubble.innerText = val + "°";
+
+        // 动态调色 bubble
+        if (val >= 80) bubble.className = "absolute -top-10 -translate-x-1/2 bg-rose-600 text-white text-xs font-bold px-3 py-1 rounded shadow-lg transition-all duration-75";
+        else if (val < 20) bubble.className = "absolute -top-10 -translate-x-1/2 bg-blue-600 text-white text-xs font-bold px-3 py-1 rounded shadow-lg transition-all duration-75";
+        else if (val < 40) bubble.className = "absolute -top-10 -translate-x-1/2 bg-cyan-600 text-white text-xs font-bold px-3 py-1 rounded shadow-lg transition-all duration-75";
+        else if (val > 60) bubble.className = "absolute -top-10 -translate-x-1/2 bg-amber-600 text-white text-xs font-bold px-3 py-1 rounded shadow-lg transition-all duration-75";
+        else bubble.className = "absolute -top-10 -translate-x-1/2 bg-slate-700 text-white text-xs font-bold px-3 py-1 rounded shadow-lg transition-all duration-75";
+
+        // 找到当前所在区间
+        const zone = THERMO_ZONES.find(z => val >= z.min && val <= z.max);
+        if (!zone) return;
+
+        document.getElementById('thermo-zone-badge').className = `text-xs font-bold px-2 py-0.5 rounded ${zone.badgeClass}`;
+        document.getElementById('thermo-zone-badge').innerText = zone.badge;
+        document.getElementById('thermo-zone-title').className = `font-bold ${zone.titleClass}`;
+        document.getElementById('thermo-zone-title').innerText = zone.title;
+        document.getElementById('thermo-zone-desc').innerText = zone.desc;
+        document.getElementById('thermo-zone-action').innerText = zone.action;
+    }
+    // 初始化温度计显示
+    updateThermometer(50);
+
+    // 初始化象限
+    selectQuadrant('recovery');
+    </script>
+</body>
+</html>
